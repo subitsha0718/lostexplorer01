@@ -94,6 +94,13 @@
     },
   ];
 
+  // Separate Level 2 constraint object (Level 1 stays untimed with no moving blockers)
+  const LEVEL2_CONSTRAINTS = {
+    timeLimit: 75, // seconds
+    movingBlockersActive: true,
+    label: "Tight timing (75s) + moving stone blockers",
+  };
+
   let MAP = LEVELS[0].map;
 
   const state = {
@@ -464,7 +471,11 @@
     artifactCountEl.textContent = `${collected} / ${state.artifacts.length}`;
     clueCountEl.textContent = `${read} / ${state.clues.length}`;
     goalProgressEl.textContent = `${pct}%`;
-    elapsedTimeEl.textContent = formatElapsed(state.elapsed);
+    const timeDisplay =
+      state.levelIndex === 1
+        ? formatElapsed(Math.max(0, LEVEL2_CONSTRAINTS.timeLimit - state.elapsed))
+        : formatElapsed(state.elapsed);
+    elapsedTimeEl.textContent = timeDisplay;
   }
 
   function isWallAt(px, py) {
@@ -490,9 +501,19 @@
     state.time += dt;
     if (state.mode !== "playing") return;
 
-    // Count up elapsed time (no time pressure) and freeze automatically on completion
+    // Level 1: count up (no pressure). Level 2: separate timeLimit constraint.
     state.elapsed += dt;
-    elapsedTimeEl.textContent = formatElapsed(state.elapsed);
+    if (state.levelIndex === 1) {
+      const remaining = Math.max(0, LEVEL2_CONSTRAINTS.timeLimit - state.elapsed);
+      elapsedTimeEl.textContent = formatElapsed(remaining);
+      if (remaining <= 0) {
+        resetGame();
+        setMessage("Level 2 time expired! Old slow tactic failed — use a tighter route past the blockers.");
+        return;
+      }
+    } else {
+      elapsedTimeEl.textContent = formatElapsed(state.elapsed);
+    }
 
     let dx = 0;
     let dy = 0;
