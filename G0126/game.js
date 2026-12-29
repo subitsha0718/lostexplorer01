@@ -58,6 +58,8 @@
     keys: new Set(),
     clues: [],
     artifacts: [],
+    hazards: [], // Kept inactive for this training layout
+    firstHintDone: false,
     gate: { x: TILE * 18.5, y: OFFSET_Y + TILE * 7.5, unlocked: false },
     message: 'Press "Start Expedition" to enter the ruins.',
   };
@@ -141,6 +143,15 @@
         collected: false,
       },
     ];
+
+    // Later hazards placed in the east wing, kept inactive for training
+    state.hazards = [
+      { id: "spike-1", ...tileCenter(13, 5), active: false },
+      { id: "spike-2", ...tileCenter(15, 7), active: false },
+      { id: "spike-3", ...tileCenter(16, 9), active: false },
+    ];
+
+    state.firstHintDone = false;
 
     const gatePos = tileCenter(18, 7);
     state.gate.x = gatePos.x;
@@ -233,6 +244,9 @@
     for (const clue of state.clues) {
       if (!clue.read && Math.hypot(state.player.x - clue.x, state.player.y - clue.y) < 32) {
         clue.read = true;
+        if (clue.id === "clue-sun") {
+          state.firstHintDone = true;
+        }
         updateHUD();
         setMessage(clue.text);
       }
@@ -268,7 +282,8 @@
   }
 
   function drawMap() {
-    ctx.fillStyle = "#2b2820";
+    // Low-contrast background so usable objects stand out clearly
+    ctx.fillStyle = "#1c1f1a";
     ctx.fillRect(0, 0, W, H);
 
     for (let r = 0; r < MAP.length; r++) {
@@ -276,26 +291,85 @@
         const x = c * TILE;
         const y = OFFSET_Y + r * TILE;
         if (MAP[r][c] === "#") {
-          ctx.fillStyle = "#3c392e";
+          // Desaturated slate-moss ruin wall
+          ctx.fillStyle = "#2b302a";
           ctx.fillRect(x, y, TILE, TILE);
-          ctx.fillStyle = "#4d493c";
+          ctx.fillStyle = "#343b33";
           ctx.fillRect(x + 3, y + 3, TILE - 6, TILE - 10);
-          ctx.strokeStyle = "#26231c";
+          ctx.strokeStyle = "#1e221d";
           ctx.lineWidth = 1;
           ctx.strokeRect(x + 0.5, y + 0.5, TILE - 1, TILE - 1);
           if ((r + c) % 4 === 0) {
-            ctx.fillStyle = "rgba(77, 138, 92, 0.35)";
+            ctx.fillStyle = "rgba(66, 98, 76, 0.22)";
             ctx.fillRect(x + 4, y + 4, 15, 7);
           }
         } else {
-          ctx.fillStyle = (r + c) % 2 === 0 ? "#8e7f5c" : "#867754";
+          // Muted dusty sandstone floor
+          ctx.fillStyle = (r + c) % 2 === 0 ? "#4f4a3c" : "#494437";
           ctx.fillRect(x, y, TILE, TILE);
-          ctx.strokeStyle = "rgba(40, 34, 22, 0.18)";
+          ctx.strokeStyle = "rgba(20, 18, 14, 0.2)";
           ctx.lineWidth = 1;
           ctx.strokeRect(x + 0.5, y + 0.5, TILE - 1, TILE - 1);
         }
       }
     }
+  }
+
+  function drawHazards() {
+    // Dormant / inactive floor spike plates for future steps
+    for (const h of state.hazards) {
+      ctx.save();
+      ctx.translate(h.x, h.y);
+      ctx.fillStyle = "rgba(38, 35, 30, 0.85)";
+      ctx.fillRect(-15, -15, 30, 30);
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = "rgba(150, 142, 128, 0.45)";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(-15, -15, 30, 30);
+      ctx.setLineDash([]);
+
+      // Retracted spike holes
+      ctx.fillStyle = "rgba(20, 18, 15, 0.8)";
+      for (const ox of [-7, 7]) {
+        for (const oy of [-7, 7]) {
+          ctx.beginPath();
+          ctx.arc(ox, oy, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawFirstHint() {
+    if (state.mode !== "playing" || state.firstHintDone) return;
+    const firstClue = state.clues[0];
+    if (!firstClue || firstClue.read) return;
+
+    const bob = Math.sin(state.time * 4) * 3;
+    const x = firstClue.x;
+    const y = firstClue.y - 34 + bob;
+    const text = "Walk here to read clue";
+
+    ctx.save();
+    ctx.font = "600 12px 'Segoe UI', system-ui, sans-serif";
+    const tw = ctx.measureText(text).width;
+    const pw = tw + 16;
+    const ph = 22;
+
+    ctx.fillStyle = "rgba(17, 22, 18, 0.92)";
+    ctx.strokeStyle = "#f4c542";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(x - pw / 2, y - ph / 2, pw, ph, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#f7df8a";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, x, y);
+    ctx.restore();
   }
 
   function drawClues() {
@@ -423,10 +497,12 @@
   function render() {
     ctx.clearRect(0, 0, W, H);
     drawMap();
+    drawHazards();
     drawGate();
     drawClues();
     drawArtifacts();
     drawPlayer();
+    drawFirstHint();
     drawPointerReticle();
   }
 
