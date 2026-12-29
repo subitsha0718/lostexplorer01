@@ -116,6 +116,7 @@
     state.lastAction = action;
     if (action === "retry") {
       startGame();
+      setMessage("Voluntary retry — progress cleared, returning to West Courtyard.");
       return;
     }
     if (state.mode !== "playing") return;
@@ -179,7 +180,7 @@
       {
         id: "clue-gate",
         kind: "clue",
-        ...tileCenter(12, 7),
+        ...tileCenter(11, 7),
         shape: { type: "rect", w: 28, h: 32 },
         state: "idle",
         initial: { state: "idle" },
@@ -527,7 +528,7 @@
         state.mode = "won";
         updateHUD();
         const readCount = state.clues.filter((c) => c.state === "completed").length;
-        winSummaryEl.textContent = `You gathered all 3 artifacts and deciphered ${readCount} of ${state.clues.length} clues in ${formatElapsed(state.elapsed)}.`;
+        winSummaryEl.textContent = `Reason: All 3 artifacts collected and the Temple Gate opened (${readCount}/${state.clues.length} clues read) in ${formatElapsed(state.elapsed)}.`;
         winOverlay.classList.remove("hidden");
         setMessage("Victory! The sealed gate opens into daylight.");
       } else if (!state.gate.unlocked) {
