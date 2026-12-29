@@ -11,6 +11,8 @@
   const restartBtn = document.getElementById("restart-btn");
   const artifactCountEl = document.getElementById("artifact-count");
   const clueCountEl = document.getElementById("clue-count");
+  const goalProgressEl = document.getElementById("goal-progress");
+  const elapsedTimeEl = document.getElementById("elapsed-time");
   const pointerCoordsEl = document.getElementById("pointer-coords");
   const messageLogEl = document.getElementById("message-log");
   const winSummaryEl = document.getElementById("win-summary");
@@ -41,6 +43,7 @@
   const state = {
     mode: "title", // "title" | "playing" | "won"
     time: 0,
+    elapsed: 0, // Frozen when mode === "won"
     lastFrame: 0,
     player: {
       x: TILE * 1.5,
@@ -275,6 +278,7 @@
     state.player.facingX = 1;
     state.player.facingY = 0;
     state.currentSectionId = "west-courtyard";
+    state.elapsed = 0;
     state.moveTarget = null;
     state.keys.clear();
     createEntities();
@@ -387,11 +391,24 @@
     return ok;
   }
 
+  function formatElapsed(seconds) {
+    const total = Math.floor(seconds);
+    const mins = String(Math.floor(total / 60)).padStart(2, "0");
+    const secs = String(total % 60).padStart(2, "0");
+    return `${mins}:${secs}`;
+  }
+
   function updateHUD() {
     const collected = state.artifacts.filter((a) => a.state === "completed").length;
     const read = state.clues.filter((c) => c.state === "completed").length;
+    const gateDone = state.gate.state === "completed" ? 1 : 0;
+    const totalSteps = state.artifacts.length + 1; // 3 artifacts + open gate
+    const pct = Math.round(((collected + gateDone) / totalSteps) * 100);
+
     artifactCountEl.textContent = `${collected} / ${state.artifacts.length}`;
     clueCountEl.textContent = `${read} / ${state.clues.length}`;
+    goalProgressEl.textContent = `${pct}%`;
+    elapsedTimeEl.textContent = formatElapsed(state.elapsed);
   }
 
   function isWallAt(px, py) {
@@ -416,6 +433,10 @@
   function update(dt) {
     state.time += dt;
     if (state.mode !== "playing") return;
+
+    // Count up elapsed time (no time pressure) and freeze automatically on completion
+    state.elapsed += dt;
+    elapsedTimeEl.textContent = formatElapsed(state.elapsed);
 
     let dx = 0;
     let dy = 0;
@@ -504,8 +525,9 @@
       if (state.gate.unlocked === true && state.gate.state !== "completed") {
         state.gate.state = "completed";
         state.mode = "won";
+        updateHUD();
         const readCount = state.clues.filter((c) => c.state === "completed").length;
-        winSummaryEl.textContent = `You gathered all 3 artifacts and deciphered ${readCount} of ${state.clues.length} clues.`;
+        winSummaryEl.textContent = `You gathered all 3 artifacts and deciphered ${readCount} of ${state.clues.length} clues in ${formatElapsed(state.elapsed)}.`;
         winOverlay.classList.remove("hidden");
         setMessage("Victory! The sealed gate opens into daylight.");
       } else if (!state.gate.unlocked) {
