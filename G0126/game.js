@@ -55,7 +55,9 @@
       y: 0,
       inside: false,
     },
+    moveTarget: null, // Target {x, y} when moving via pointer click
     keys: new Set(),
+    lastAction: "none",
     clues: [],
     artifacts: [],
     hazards: [], // Kept inactive for this training layout
@@ -93,6 +95,62 @@
       });
       console.log(`[G0126] Corner check (${s.label}): ${ok ? "PASS" : "FAIL"}`);
     }
+  }
+
+  // Available ruin paths modeled as connected sections
+  const SECTIONS = [
+    { id: "west-courtyard", name: "West Courtyard", col: 2, row: 3, links: ["north-hall", "south-sanctum"] },
+    { id: "north-hall", name: "North Hall", col: 9, row: 1, links: ["west-courtyard", "east-gallery"] },
+    { id: "east-gallery", name: "East Gallery", col: 18, row: 1, links: ["north-hall", "gate-alcove"] },
+    { id: "south-sanctum", name: "South Sanctum", col: 2, row: 9, links: ["west-courtyard", "central-nexus"] },
+    { id: "central-nexus", name: "Central Nexus", col: 12, row: 7, links: ["south-sanctum", "gate-alcove"] },
+    { id: "gate-alcove", name: "Gate Alcove", col: 18, row: 7, links: ["east-gallery", "central-nexus"] },
+  ];
+
+  // Map both keyboard and pointer inputs to the same unified actions
+  function performAction(action, payload = null) {
+    state.lastAction = action;
+    if (action === "retry") {
+      startGame();
+      return;
+    }
+    if (state.mode !== "playing") return;
+
+    if (action === "move_to" && payload) {
+      state.moveTarget = { x: payload.x, y: payload.y };
+      return;
+    }
+
+    if (action === "interact") {
+      const origin = payload || state.player;
+      const clue = state.clues.find((c) => Math.hypot(origin.x - c.x, origin.y - c.y) < 38);
+      if (clue) {
+        if (clue.state !== "completed") {
+          clue.state = "completed";
+          if (clue.id === "clue-sun") state.firstHintDone = true;
+          updateHUD();
+        }
+        setMessage(`${clue.title}: ${clue.text}`);
+        return;
+      }
+      const artifact = state.artifacts.find((a) => a.state !== "completed" && Math.hypot(origin.x - a.x, origin.y - a.y) < 34);
+      if (artifact) {
+        setMessage(`Spotted ${artifact.name}. Walk to it to collect.`);
+        return;
+      }
+      if (Math.hypot(origin.x - state.gate.x, origin.y - state.gate.y) < 36) {
+        setMessage(
+          state.gate.unlocked
+            ? "The Temple Gate is unsealed! Step through to escape."
+            : "The Temple Gate is sealed. Collect all 3 artifacts first."
+        );
+      }
+    }
+  }
+
+  function clearHeldInputs() {
+    state.keys.clear();
+    state.moveTarget = null;
   }
 
   function tileCenter(col, row) {
@@ -270,6 +328,21 @@
     if (state.keys.has("ArrowDown") || state.keys.has("KeyS")) dy += 1;
     if (state.keys.has("ArrowLeft") || state.keys.has("KeyA")) dx -= 1;
     if (state.keys.has("ArrowRight") || state.keys.has("KeyD")) dx += 1;
+
+    if (dx !== 0 || dy !== 0) {
+      // Keyboard movement overrides pointer move target
+      state.moveTarget = null;
+    } else if (state.moveTarget) {
+      const tx = state.moveTarget.x - state.player.x;
+      const ty = state.moveTarget.y - state.player.y;
+      const dist = Math.hypot(tx, ty);
+      if (dist > 6) {
+        dx = tx / dist;
+        dy = ty / dist;
+      } else {
+        state.moveTarget = null;
+      }
+    }
 
     if (dx !== 0 || dy !== 0) {
       const len = Math.hypot(dx, dy);
@@ -603,9 +676,36 @@
     ctx.restore();
   }
 
+  function drawSectionPaths() {
+    ctx.save();
+    ctx.strokeStyle = "rgba(224, 179, 84, 0.14)";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 6]);
+    const byId = new Map(SECTIONS.map((s) => [s.id, s]));
+    const drawn = new Set();
+    for (const sec of SECTIONS) {
+      const a = tileCenter(sec.col, sec.row);
+      for (const targetId of sec.links) {
+        const key = [sec.id, targetId].sort().join(":");
+        if (drawn.has(key)) continue;
+        drawn.add(key);
+        const target = byId.get(targetId);
+        if (!target) continue;
+        const b = tileCenter(target.col, target.row);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+    }
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
   function render() {
     ctx.clearRect(0, 0, W, H);
     drawMap();
+    drawSectionPaths();
     drawHazards();
     drawGate();
     drawClues();
@@ -625,19 +725,29 @@
     window.requestAnimationFrame(loop);
   }
 
-  // Keyboard input
+  // Keyboard input mapped to unified actions (ignore key repeat for one-press actions)
   window.addEventListener("keydown", (e) => {
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
       e.preventDefault();
     }
     state.keys.add(e.code);
+    if (e.repeat) return;
+
     if (e.code === "KeyR" && state.mode !== "title") {
-      startGame();
+      performAction("retry");
+    } else if ((e.code === "Space" || e.code === "Enter") && state.mode === "playing") {
+      performAction("interact");
     }
   });
 
   window.addEventListener("keyup", (e) => {
     state.keys.delete(e.code);
+  });
+
+  // Clear all held inputs when window loses focus
+  window.addEventListener("blur", () => {
+    clearHeldInputs();
+    console.log("[G0126] Window blurred — cleared held inputs.");
   });
 
   function clearSelection() {
@@ -689,12 +799,16 @@
 
     const hitClue = state.clues.find((c) => Math.hypot(pt.x - c.x, pt.y - c.y) < 28);
     if (hitClue) {
-      setMessage(`${hitClue.title}: ${hitClue.text}`);
+      performAction("interact", pt);
       return;
     }
     const hitArtifact = state.artifacts.find((a) => a.state !== "completed" && Math.hypot(pt.x - a.x, pt.y - a.y) < 28);
     if (hitArtifact) {
-      setMessage(`You spot the ${hitArtifact.name} gleaming in the ruins.`);
+      performAction("interact", pt);
+      return;
+    }
+    if (!isWallAt(pt.x, pt.y)) {
+      performAction("move_to", pt);
     }
   });
 
