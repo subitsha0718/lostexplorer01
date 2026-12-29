@@ -106,15 +106,21 @@
     state.clues = [
       {
         id: "clue-sun",
+        kind: "clue",
         ...tileCenter(4, 3),
-        read: false,
+        shape: { type: "rect", w: 28, h: 32 },
+        state: "idle", // "idle" | "selected" | "completed"
+        initial: { state: "idle" },
         title: "West Courtyard Tablet",
         text: "Clue: Take the northern corridor to find the Sun Idol and Jade Key.",
       },
       {
         id: "clue-gate",
+        kind: "clue",
         ...tileCenter(12, 7),
-        read: false,
+        shape: { type: "rect", w: 28, h: 32 },
+        state: "idle",
+        initial: { state: "idle" },
         title: "Gatekeeper Inscription",
         text: "Clue: Collect all three artifacts to unseal the eastern Temple Gate.",
       },
@@ -123,40 +129,84 @@
     state.artifacts = [
       {
         id: "sun",
+        kind: "artifact",
         name: "Sun Idol",
         ...tileCenter(9, 1),
+        shape: { type: "diamond", r: 12 },
         color: "#f4c542",
-        collected: false,
+        state: "idle",
+        initial: { state: "idle" },
       },
       {
         id: "jade",
+        kind: "artifact",
         name: "Jade Key",
         ...tileCenter(18, 1),
+        shape: { type: "diamond", r: 12 },
         color: "#4db896",
-        collected: false,
+        state: "idle",
+        initial: { state: "idle" },
       },
       {
         id: "moon",
+        kind: "artifact",
         name: "Moon Relic",
         ...tileCenter(1, 9),
+        shape: { type: "diamond", r: 12 },
         color: "#8ab8f0",
-        collected: false,
+        state: "idle",
+        initial: { state: "idle" },
       },
     ];
 
     // Later hazards placed in the east wing, kept inactive for training
     state.hazards = [
-      { id: "spike-1", ...tileCenter(13, 5), active: false },
-      { id: "spike-2", ...tileCenter(15, 7), active: false },
-      { id: "spike-3", ...tileCenter(16, 9), active: false },
+      { id: "spike-1", ...tileCenter(13, 5), shape: { type: "rect", w: 30, h: 30 }, state: "inactive", initial: { state: "inactive" }, active: false },
+      { id: "spike-2", ...tileCenter(15, 7), shape: { type: "rect", w: 30, h: 30 }, state: "inactive", initial: { state: "inactive" }, active: false },
+      { id: "spike-3", ...tileCenter(16, 9), shape: { type: "rect", w: 30, h: 30 }, state: "inactive", initial: { state: "inactive" }, active: false },
     ];
 
     state.firstHintDone = false;
 
     const gatePos = tileCenter(18, 7);
-    state.gate.x = gatePos.x;
-    state.gate.y = gatePos.y;
-    state.gate.unlocked = false;
+    state.gate = {
+      id: "temple-gate",
+      kind: "gate",
+      x: gatePos.x,
+      y: gatePos.y,
+      shape: { type: "rect", w: 34, h: 38 },
+      state: "idle",
+      unlocked: false,
+      initial: { state: "idle", unlocked: false },
+    };
+  }
+
+  function snapshotArrangement() {
+    return {
+      player: { x: state.player.x, y: state.player.y },
+      clues: state.clues.map((c) => ({ id: c.id, x: c.x, y: c.y, state: c.state })),
+      artifacts: state.artifacts.map((a) => ({ id: a.id, x: a.x, y: a.y, state: a.state })),
+      gate: { x: state.gate.x, y: state.gate.y, state: state.gate.state, unlocked: state.gate.unlocked },
+      firstHintDone: state.firstHintDone,
+    };
+  }
+
+  function verifyReset() {
+    const before = JSON.stringify(snapshotArrangement());
+    // Simulate mid-game changes
+    state.clues[0].state = "completed";
+    state.artifacts[0].state = "completed";
+    state.artifacts[1].state = "selected";
+    state.gate.state = "completed";
+    state.gate.unlocked = true;
+    state.firstHintDone = true;
+    state.player.x += 120;
+
+    resetGame();
+    const after = JSON.stringify(snapshotArrangement());
+    const ok = before === after;
+    console.log(`[G0126] Reset reproduces opening arrangement: ${ok ? "PASS" : "FAIL"}`);
+    return ok;
   }
 
   function resetGame() {
@@ -185,8 +235,8 @@
   }
 
   function updateHUD() {
-    const collected = state.artifacts.filter((a) => a.collected).length;
-    const read = state.clues.filter((c) => c.read).length;
+    const collected = state.artifacts.filter((a) => a.state === "completed").length;
+    const read = state.clues.filter((c) => c.state === "completed").length;
     artifactCountEl.textContent = `${collected} / ${state.artifacts.length}`;
     clueCountEl.textContent = `${read} / ${state.clues.length}`;
   }
@@ -242,8 +292,8 @@
 
     // Check clue tablets
     for (const clue of state.clues) {
-      if (!clue.read && Math.hypot(state.player.x - clue.x, state.player.y - clue.y) < 32) {
-        clue.read = true;
+      if (clue.state !== "completed" && Math.hypot(state.player.x - clue.x, state.player.y - clue.y) < 32) {
+        clue.state = "completed";
         if (clue.id === "clue-sun") {
           state.firstHintDone = true;
         }
@@ -254,12 +304,13 @@
 
     // Check artifacts
     for (const artifact of state.artifacts) {
-      if (!artifact.collected && Math.hypot(state.player.x - artifact.x, state.player.y - artifact.y) < 30) {
-        artifact.collected = true;
+      if (artifact.state !== "completed" && Math.hypot(state.player.x - artifact.x, state.player.y - artifact.y) < 30) {
+        artifact.state = "completed";
         updateHUD();
-        const remaining = state.artifacts.filter((a) => !a.collected).length;
+        const remaining = state.artifacts.filter((a) => a.state !== "completed").length;
         if (remaining === 0) {
           state.gate.unlocked = true;
+          state.gate.state = "selected";
           setMessage(`Collected ${artifact.name}! The Temple Gate is now unsealed!`);
         } else {
           setMessage(`Collected ${artifact.name}! (${remaining} remaining)`);
@@ -270,8 +321,9 @@
     // Check exit gate
     if (Math.hypot(state.player.x - state.gate.x, state.player.y - state.gate.y) < 30) {
       if (state.gate.unlocked) {
+        state.gate.state = "completed";
         state.mode = "won";
-        const readCount = state.clues.filter((c) => c.read).length;
+        const readCount = state.clues.filter((c) => c.state === "completed").length;
         winSummaryEl.textContent = `You gathered all 3 artifacts and deciphered ${readCount} of ${state.clues.length} clues.`;
         winOverlay.classList.remove("hidden");
         setMessage("Victory! The sealed gate opens into daylight.");
@@ -344,7 +396,7 @@
   function drawFirstHint() {
     if (state.mode !== "playing" || state.firstHintDone) return;
     const firstClue = state.clues[0];
-    if (!firstClue || firstClue.read) return;
+    if (!firstClue || firstClue.state === "completed") return;
 
     const bob = Math.sin(state.time * 4) * 3;
     const x = firstClue.x;
@@ -374,20 +426,43 @@
 
   function drawClues() {
     for (const clue of state.clues) {
+      const { w, h } = clue.shape;
+      const isSelected = clue.state === "selected";
+      const isCompleted = clue.state === "completed";
       const pulse = 0.65 + 0.35 * Math.sin(state.time * 3);
       ctx.save();
       ctx.translate(clue.x, clue.y);
 
-      ctx.fillStyle = clue.read ? "#596a5d" : "#444c44";
-      ctx.fillRect(-14, -16, 28, 32);
-      ctx.strokeStyle = clue.read ? "#82c4a6" : `rgba(224, 179, 84, ${pulse})`;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(-14, -16, 28, 32);
+      if (isSelected) {
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(-w / 2 - 4, -h / 2 - 4, w + 8, h + 8);
+      }
 
-      ctx.fillStyle = clue.read ? "#a6e3c7" : "#e0b354";
+      ctx.fillStyle = isCompleted ? "#2f4f41" : isSelected ? "#525b4f" : "#444c44";
+      ctx.fillRect(-w / 2, -h / 2, w, h);
+      ctx.strokeStyle = isCompleted
+        ? "#6fd4aa"
+        : isSelected
+        ? "#ffe28a"
+        : `rgba(224, 179, 84, ${pulse})`;
+      ctx.lineWidth = isSelected ? 3 : 2;
+      ctx.strokeRect(-w / 2, -h / 2, w, h);
+
+      ctx.fillStyle = isCompleted ? "#a6e3c7" : "#e0b354";
       ctx.fillRect(-8, -8, 16, 2);
       ctx.fillRect(-8, -2, 12, 2);
       ctx.fillRect(-8, 4, 15, 2);
+
+      if (isCompleted) {
+        ctx.strokeStyle = "#c2f7e4";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(4, -10);
+        ctx.lineTo(7, -6);
+        ctx.lineTo(12, -13);
+        ctx.stroke();
+      }
 
       ctx.restore();
     }
@@ -395,27 +470,54 @@
 
   function drawArtifacts() {
     for (const artifact of state.artifacts) {
-      if (artifact.collected) continue;
-      const bob = Math.sin(state.time * 4 + artifact.x) * 3;
+      const { r } = artifact.shape;
+      const isSelected = artifact.state === "selected";
+      const isCompleted = artifact.state === "completed";
+      const bob = isCompleted ? 0 : Math.sin(state.time * 4 + artifact.x) * 3;
       ctx.save();
       ctx.translate(artifact.x, artifact.y + bob);
 
+      if (isCompleted) {
+        // Completed pedestal outline showing artifact was collected
+        ctx.strokeStyle = "rgba(111, 212, 170, 0.55)";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(0, -r);
+        ctx.lineTo(r - 1, 0);
+        ctx.lineTo(0, r);
+        ctx.lineTo(-(r - 1), 0);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+        continue;
+      }
+
+      if (isSelected) {
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 9, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
       ctx.fillStyle = artifact.color;
-      ctx.globalAlpha = 0.25;
+      ctx.globalAlpha = isSelected ? 0.42 : 0.25;
       ctx.beginPath();
-      ctx.arc(0, 0, 18, 0, Math.PI * 2);
+      ctx.arc(0, 0, r + 6, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
 
       ctx.beginPath();
-      ctx.moveTo(0, -12);
-      ctx.lineTo(11, 0);
-      ctx.lineTo(0, 12);
-      ctx.lineTo(-11, 0);
+      ctx.moveTo(0, -r);
+      ctx.lineTo(r - 1, 0);
+      ctx.lineTo(0, r);
+      ctx.lineTo(-(r - 1), 0);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = "#1a1812";
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = isSelected ? "#fff8dc" : "#1a1812";
+      ctx.lineWidth = isSelected ? 2.5 : 2;
       ctx.stroke();
 
       ctx.restore();
@@ -423,15 +525,22 @@
   }
 
   function drawGate() {
-    const { x, y, unlocked } = state.gate;
+    const { x, y, unlocked, state: gateState, shape } = state.gate;
+    const { w, h } = shape;
     ctx.save();
     ctx.translate(x, y);
 
+    if (gateState === "selected" || unlocked) {
+      ctx.strokeStyle = unlocked ? "rgba(194, 247, 228, 0.7)" : "#ffe28a";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-w / 2 - 4, -h / 2 - 4, w + 8, h + 8);
+    }
+
     ctx.fillStyle = unlocked ? "#4db896" : "#5e3028";
-    ctx.fillRect(-17, -19, 34, 38);
+    ctx.fillRect(-w / 2, -h / 2, w, h);
     ctx.strokeStyle = unlocked ? "#c2f7e4" : "#d9826c";
     ctx.lineWidth = 3;
-    ctx.strokeRect(-17, -19, 34, 38);
+    ctx.strokeRect(-w / 2, -h / 2, w, h);
 
     ctx.fillStyle = unlocked ? "#113328" : "#24110e";
     if (unlocked) {
@@ -531,6 +640,18 @@
     state.keys.delete(e.code);
   });
 
+  function clearSelection() {
+    for (const c of state.clues) {
+      if (c.state === "selected") c.state = "idle";
+    }
+    for (const a of state.artifacts) {
+      if (a.state === "selected") a.state = "idle";
+    }
+    if (state.gate.state === "selected" && !state.gate.unlocked) {
+      state.gate.state = "idle";
+    }
+  }
+
   // Pointer mapping via getBoundingClientRect()
   canvas.addEventListener("pointermove", (e) => {
     const pt = clientToLogical(e.clientX, e.clientY);
@@ -538,11 +659,27 @@
     state.pointer.y = pt.y;
     state.pointer.inside = true;
     pointerCoordsEl.textContent = `${Math.round(pt.x)}, ${Math.round(pt.y)}`;
+
+    clearSelection();
+    const clue = state.clues.find((c) => c.state !== "completed" && Math.hypot(pt.x - c.x, pt.y - c.y) < 26);
+    if (clue) {
+      clue.state = "selected";
+      return;
+    }
+    const artifact = state.artifacts.find((a) => a.state !== "completed" && Math.hypot(pt.x - a.x, pt.y - a.y) < 24);
+    if (artifact) {
+      artifact.state = "selected";
+      return;
+    }
+    if (state.gate.state !== "completed" && Math.hypot(pt.x - state.gate.x, pt.y - state.gate.y) < 28) {
+      state.gate.state = "selected";
+    }
   });
 
   canvas.addEventListener("pointerleave", () => {
     state.pointer.inside = false;
     pointerCoordsEl.textContent = "--, --";
+    clearSelection();
   });
 
   canvas.addEventListener("pointerdown", (e) => {
@@ -555,7 +692,7 @@
       setMessage(`${hitClue.title}: ${hitClue.text}`);
       return;
     }
-    const hitArtifact = state.artifacts.find((a) => !a.collected && Math.hypot(pt.x - a.x, pt.y - a.y) < 28);
+    const hitArtifact = state.artifacts.find((a) => a.state !== "completed" && Math.hypot(pt.x - a.x, pt.y - a.y) < 28);
     if (hitArtifact) {
       setMessage(`You spot the ${hitArtifact.name} gleaming in the ruins.`);
     }
@@ -569,6 +706,7 @@
   createEntities();
   updateHUD();
   verifyCornerMapping();
+  verifyReset();
   console.log("[G0126] Lost Explorer initialized (960x540 logical canvas, 1 rAF loop).");
   window.requestAnimationFrame(loop);
 })();
