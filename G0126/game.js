@@ -8,6 +8,7 @@
   const winOverlay = document.getElementById("win-overlay");
   const startBtn = document.getElementById("start-btn");
   const retryBtn = document.getElementById("retry-btn");
+  const nextLevelBtn = document.getElementById("next-level-btn");
   const restartBtn = document.getElementById("restart-btn");
   const artifactCountEl = document.getElementById("artifact-count");
   const clueCountEl = document.getElementById("clue-count");
@@ -26,22 +27,78 @@
   const TILE = 48; // 20 x 11 grid = 960 x 528, centered with 6px top/bottom border
   const OFFSET_Y = (H - TILE * 11) / 2;
 
-  const MAP = [
-    "####################",
-    "#..#.......#.......#",
-    "#..#..###..#..###..#",
-    "#.....#....#....#..#",
-    "#.###.#.####.##.#..#",
-    "#...#.#.......#....#",
-    "#.#.#.#####.#.####.#",
-    "#.#...#.....#......#",
-    "#.###.#.###.#####.##",
-    "#.....#.#...#...#..#",
-    "####################",
+  const LEVELS = [
+    {
+      id: 1,
+      name: "Level 1 · Training Ruins",
+      map: [
+        "####################",
+        "#..#.......#.......#",
+        "#..#..###..#..###..#",
+        "#.....#....#....#..#",
+        "#.###.#.####.##.#..#",
+        "#...#.#.......#....#",
+        "#.#.#.#####.#.####.#",
+        "#.#...#.....#......#",
+        "#.###.#.###.#####.##",
+        "#.....#.#...#...#..#",
+        "####################",
+      ],
+      spawn: [1, 1],
+      clues: [
+        { id: "clue-sun", col: 4, row: 3, title: "West Courtyard Tablet", text: "Clue: Take the northern corridor to find the Sun Idol and Jade Key." },
+        { id: "clue-gate", col: 11, row: 7, title: "Gatekeeper Inscription", text: "Clue: Collect all three artifacts to unseal the eastern Temple Gate." },
+      ],
+      artifacts: [
+        { id: "sun", name: "Sun Idol", col: 9, row: 1, color: "#f4c542" },
+        { id: "jade", name: "Jade Key", col: 18, row: 1, color: "#4db896" },
+        { id: "moon", name: "Moon Relic", col: 1, row: 9, color: "#8ab8f0" },
+      ],
+      gate: [18, 7],
+      blockers: [],
+      showFirstHint: true,
+    },
+    {
+      id: 2,
+      name: "Level 2 · Shifting Gauntlet",
+      map: [
+        "####################",
+        "#...#.....#........#",
+        "#.#.#.###.#.######.#",
+        "#.#...#...#......#.#",
+        "#.#####.#.######.#.#",
+        "#.......#........#.#",
+        "#.#####.###.####.#.#",
+        "#.#...#...#.#..#...#",
+        "#.#.#.###.#.#..###.#",
+        "#...#.....#........#",
+        "####################",
+      ],
+      spawn: [1, 1],
+      clues: [
+        { id: "clue-l2-1", col: 5, row: 5, title: "Sentinel Tablet", text: "Clue: Time your crossing past the moving stone blockers." },
+        { id: "clue-l2-2", col: 12, row: 5, title: "Vault Inscription", text: "Clue: Gather all 3 relics in the tighter corridors to unseal the Gate." },
+      ],
+      artifacts: [
+        { id: "sun", name: "Sun Idol", col: 9, row: 1, color: "#f4c542" },
+        { id: "jade", name: "Jade Key", col: 18, row: 1, color: "#4db896" },
+        { id: "moon", name: "Moon Relic", col: 1, row: 9, color: "#8ab8f0" },
+      ],
+      gate: [18, 9],
+      blockers: [
+        { id: "blk-1", x: 1, y: 5, axis: "x", min: 1, max: 7, speed: 95, dir: 1 },
+        { id: "blk-2", x: 11, y: 3, axis: "x", min: 11, max: 16, speed: 120, dir: 1 },
+        { id: "blk-3", x: 14, y: 9, axis: "x", min: 11, max: 17, speed: 110, dir: -1 },
+      ],
+      showFirstHint: false,
+    },
   ];
+
+  let MAP = LEVELS[0].map;
 
   const state = {
     mode: "title", // "title" | "playing" | "won"
+    levelIndex: 0,
     time: 0,
     elapsed: 0, // Frozen when mode === "won"
     lastFrame: 0,
@@ -65,6 +122,7 @@
     clues: [],
     artifacts: [],
     hazards: [], // Kept inactive for this training layout
+    blockers: [], // Moving stone blockers for Level 2+
     firstHintDone: false,
     gate: { x: TILE * 18.5, y: OFFSET_Y + TILE * 7.5, unlocked: false },
     message: 'Press "Start Expedition" to enter the ruins.',
@@ -166,72 +224,60 @@
   }
 
   function createEntities() {
-    state.clues = [
-      {
-        id: "clue-sun",
-        kind: "clue",
-        ...tileCenter(4, 3),
-        shape: { type: "rect", w: 28, h: 32 },
-        state: "idle", // "idle" | "selected" | "completed"
-        initial: { state: "idle" },
-        title: "West Courtyard Tablet",
-        text: "Clue: Take the northern corridor to find the Sun Idol and Jade Key.",
-      },
-      {
-        id: "clue-gate",
-        kind: "clue",
-        ...tileCenter(11, 7),
-        shape: { type: "rect", w: 28, h: 32 },
-        state: "idle",
-        initial: { state: "idle" },
-        title: "Gatekeeper Inscription",
-        text: "Clue: Collect all three artifacts to unseal the eastern Temple Gate.",
-      },
-    ];
+    const cfg = LEVELS[state.levelIndex];
+    MAP = cfg.map;
 
-    state.artifacts = [
-      {
-        id: "sun",
-        kind: "artifact",
-        name: "Sun Idol",
-        ...tileCenter(9, 1),
-        shape: { type: "diamond", r: 12 },
-        color: "#f4c542",
-        state: "idle",
-        initial: { state: "idle" },
-      },
-      {
-        id: "jade",
-        kind: "artifact",
-        name: "Jade Key",
-        ...tileCenter(18, 1),
-        shape: { type: "diamond", r: 12 },
-        color: "#4db896",
-        state: "idle",
-        initial: { state: "idle" },
-      },
-      {
-        id: "moon",
-        kind: "artifact",
-        name: "Moon Relic",
-        ...tileCenter(1, 9),
-        shape: { type: "diamond", r: 12 },
-        color: "#8ab8f0",
-        state: "idle",
-        initial: { state: "idle" },
-      },
-    ];
+    state.clues = cfg.clues.map((c) => ({
+      id: c.id,
+      kind: "clue",
+      ...tileCenter(c.col, c.row),
+      shape: { type: "rect", w: 28, h: 32 },
+      state: "idle",
+      initial: { state: "idle" },
+      title: c.title,
+      text: c.text,
+    }));
 
-    // Later hazards placed in the east wing, kept inactive for training
-    state.hazards = [
-      { id: "spike-1", ...tileCenter(13, 5), shape: { type: "rect", w: 30, h: 30 }, state: "inactive", initial: { state: "inactive" }, active: false },
-      { id: "spike-2", ...tileCenter(15, 7), shape: { type: "rect", w: 30, h: 30 }, state: "inactive", initial: { state: "inactive" }, active: false },
-      { id: "spike-3", ...tileCenter(16, 9), shape: { type: "rect", w: 30, h: 30 }, state: "inactive", initial: { state: "inactive" }, active: false },
-    ];
+    state.artifacts = cfg.artifacts.map((a) => ({
+      id: a.id,
+      kind: "artifact",
+      name: a.name,
+      ...tileCenter(a.col, a.row),
+      shape: { type: "diamond", r: 12 },
+      color: a.color,
+      state: "idle",
+      initial: { state: "idle" },
+    }));
 
-    state.firstHintDone = false;
+    // Later hazards placed in the east wing, kept inactive for Level 1 training
+    state.hazards =
+      state.levelIndex === 0
+        ? [
+            { id: "spike-1", ...tileCenter(13, 5), shape: { type: "rect", w: 30, h: 30 }, state: "inactive", initial: { state: "inactive" }, active: false },
+            { id: "spike-2", ...tileCenter(15, 7), shape: { type: "rect", w: 30, h: 30 }, state: "inactive", initial: { state: "inactive" }, active: false },
+            { id: "spike-3", ...tileCenter(16, 9), shape: { type: "rect", w: 30, h: 30 }, state: "inactive", initial: { state: "inactive" }, active: false },
+          ]
+        : [];
 
-    const gatePos = tileCenter(18, 7);
+    state.blockers = cfg.blockers.map((b) => {
+      const start = tileCenter(b.x, b.y);
+      const minP = tileCenter(b.min, b.y);
+      const maxP = tileCenter(b.max, b.y);
+      return {
+        id: b.id,
+        x: start.x,
+        y: start.y,
+        minX: minP.x,
+        maxX: maxP.x,
+        speed: b.speed,
+        dir: b.dir,
+        shape: { type: "rect", w: 30, h: 30 },
+      };
+    });
+
+    state.firstHintDone = !cfg.showFirstHint;
+
+    const gatePos = tileCenter(cfg.gate[0], cfg.gate[1]);
     state.gate = {
       id: "temple-gate",
       kind: "gate",
@@ -273,18 +319,27 @@
   }
 
   function resetGame() {
-    const spawn = tileCenter(1, 1);
+    const cfg = LEVELS[state.levelIndex];
+    const spawn = tileCenter(cfg.spawn[0], cfg.spawn[1]);
     state.player.x = spawn.x;
     state.player.y = spawn.y;
     state.player.facingX = 1;
     state.player.facingY = 0;
     state.currentSectionId = "west-courtyard";
     state.elapsed = 0;
+    state.pointer.inside = false;
     state.moveTarget = null;
     state.keys.clear();
     createEntities();
     updateHUD();
-    setMessage("Section: West Courtyard — Follow the lit routes, read clues, and collect all 3 artifacts.");
+    setMessage(`${cfg.name} — Follow the lit routes, read clues, and collect all 3 artifacts.`);
+  }
+
+  function nextLevel() {
+    if (state.levelIndex < LEVELS.length - 1) {
+      state.levelIndex += 1;
+    }
+    startGame();
   }
 
   function isConnectionOpen(fromId, toId) {
@@ -493,6 +548,27 @@
 
     const pBounds = playerBounds();
 
+    // Update moving stone blockers (Level 2+) and reset player to spawn on contact
+    for (const blk of state.blockers) {
+      blk.x += blk.speed * blk.dir * dt;
+      if (blk.x >= blk.maxX) {
+        blk.x = blk.maxX;
+        blk.dir = -1;
+      } else if (blk.x <= blk.minX) {
+        blk.x = blk.minX;
+        blk.dir = 1;
+      }
+      if (boundsOverlap(pBounds, entityBounds(blk))) {
+        const cfg = LEVELS[state.levelIndex];
+        const spawn = tileCenter(cfg.spawn[0], cfg.spawn[1]);
+        state.player.x = spawn.x;
+        state.player.y = spawn.y;
+        state.moveTarget = null;
+        setMessage("Hit a moving stone blocker! Returned to spawn — watch the timing.");
+        return;
+      }
+    }
+
     // Check clue tablets using sprite bounds + exact state check (no double credit)
     for (const clue of state.clues) {
       if (clue.state !== "completed" && boundsOverlap(pBounds, entityBounds(clue))) {
@@ -528,9 +604,13 @@
         state.mode = "won";
         updateHUD();
         const readCount = state.clues.filter((c) => c.state === "completed").length;
+        const hasNext = state.levelIndex < LEVELS.length - 1;
+        if (nextLevelBtn) {
+          nextLevelBtn.style.display = hasNext ? "inline-block" : "none";
+        }
         winSummaryEl.textContent = `Reason: All 3 artifacts collected and the Temple Gate opened (${readCount}/${state.clues.length} clues read) in ${formatElapsed(state.elapsed)}.`;
         winOverlay.classList.remove("hidden");
-        setMessage("Victory! The sealed gate opens into daylight.");
+        setMessage(hasNext ? "Level 1 cleared! Click Next Level to enter the Shifting Gauntlet." : "Victory! You escaped both ruin levels.");
       } else if (!state.gate.unlocked) {
         setMessage("The Temple Gate is sealed. Collect all 3 artifacts to unlock it.");
       }
@@ -840,11 +920,33 @@
     ctx.restore();
   }
 
+  function drawBlockers() {
+    for (const blk of state.blockers) {
+      const { w, h } = blk.shape;
+      ctx.save();
+      ctx.translate(blk.x, blk.y);
+      ctx.fillStyle = "#8a3d30";
+      ctx.fillRect(-w / 2, -h / 2, w, h);
+      ctx.strokeStyle = "#f2a08c";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-w / 2, -h / 2, w, h);
+      ctx.strokeStyle = "rgba(255, 220, 210, 0.5)";
+      ctx.beginPath();
+      ctx.moveTo(-8, -8);
+      ctx.lineTo(8, 8);
+      ctx.moveTo(8, -8);
+      ctx.lineTo(-8, 8);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   function render() {
     ctx.clearRect(0, 0, W, H);
     drawMap();
     drawSectionPaths();
     drawHazards();
+    drawBlockers();
     drawGate();
     drawClues();
     drawArtifacts();
@@ -952,6 +1054,7 @@
 
   startBtn.addEventListener("click", startGame);
   retryBtn.addEventListener("click", startGame);
+  if (nextLevelBtn) nextLevelBtn.addEventListener("click", nextLevel);
   restartBtn.addEventListener("click", startGame);
 
   // Initialize and start single requestAnimationFrame loop
