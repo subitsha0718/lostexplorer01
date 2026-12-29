@@ -58,6 +58,7 @@
     moveTarget: null, // Target {x, y} when moving via pointer click
     keys: new Set(),
     lastAction: "none",
+    currentSectionId: "west-courtyard",
     clues: [],
     artifacts: [],
     hazards: [], // Kept inactive for this training layout
@@ -273,10 +274,34 @@
     state.player.y = spawn.y;
     state.player.facingX = 1;
     state.player.facingY = 0;
+    state.currentSectionId = "west-courtyard";
+    state.moveTarget = null;
     state.keys.clear();
     createEntities();
     updateHUD();
-    setMessage("Explore the ruins, read the carved tablets, and collect all 3 artifacts.");
+    setMessage("Section: West Courtyard — Follow the lit routes, read clues, and collect all 3 artifacts.");
+  }
+
+  function isConnectionOpen(fromId, toId) {
+    // Only tutorial constraint: Temple Gate alcove opens once all 3 artifacts are collected
+    if (fromId === "gate-alcove" || toId === "gate-alcove") {
+      return state.gate.unlocked;
+    }
+    return true;
+  }
+
+  function findNearestSection(px, py) {
+    let best = SECTIONS[0];
+    let bestDist = Infinity;
+    for (const sec of SECTIONS) {
+      const c = tileCenter(sec.col, sec.row);
+      const d = Math.hypot(px - c.x, py - c.y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = sec;
+      }
+    }
+    return best;
   }
 
   function startGame() {
@@ -363,6 +388,17 @@
       }
     }
 
+    // Check section crossing inside update loop
+    const nearest = findNearestSection(state.player.x, state.player.y);
+    if (nearest.id !== state.currentSectionId) {
+      state.currentSectionId = nearest.id;
+      const openRoutes = nearest.links
+        .filter((id) => isConnectionOpen(nearest.id, id))
+        .map((id) => SECTIONS.find((s) => s.id === id)?.name || id);
+      const routesText = openRoutes.length ? openRoutes.join(", ") : "None";
+      setMessage(`Entered ${nearest.name}. Available routes: ${routesText}.`);
+    }
+
     // Check clue tablets
     for (const clue of state.clues) {
       if (clue.state !== "completed" && Math.hypot(state.player.x - clue.x, state.player.y - clue.y) < 32) {
@@ -384,7 +420,7 @@
         if (remaining === 0) {
           state.gate.unlocked = true;
           state.gate.state = "selected";
-          setMessage(`Collected ${artifact.name}! The Temple Gate is now unsealed!`);
+          setMessage(`Collected ${artifact.name}! Route to Gate Alcove is now open!`);
         } else {
           setMessage(`Collected ${artifact.name}! (${remaining} remaining)`);
         }
@@ -678,9 +714,6 @@
 
   function drawSectionPaths() {
     ctx.save();
-    ctx.strokeStyle = "rgba(224, 179, 84, 0.14)";
-    ctx.lineWidth = 2;
-    ctx.setLineDash([6, 6]);
     const byId = new Map(SECTIONS.map((s) => [s.id, s]));
     const drawn = new Set();
     for (const sec of SECTIONS) {
@@ -692,6 +725,16 @@
         const target = byId.get(targetId);
         if (!target) continue;
         const b = tileCenter(target.col, target.row);
+        const open = isConnectionOpen(sec.id, targetId);
+        const touchesCurrent = sec.id === state.currentSectionId || targetId === state.currentSectionId;
+
+        ctx.setLineDash(open ? [7, 6] : [3, 6]);
+        ctx.lineWidth = touchesCurrent && open ? 3 : 2;
+        ctx.strokeStyle = !open
+          ? "rgba(217, 130, 108, 0.25)"
+          : touchesCurrent
+          ? "rgba(77, 184, 150, 0.75)"
+          : "rgba(224, 179, 84, 0.18)";
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
