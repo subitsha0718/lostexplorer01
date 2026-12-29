@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lost Explorer — G0126</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="game-shell">
+    <header class="hud">
+      <div class="hud-title">
+        <span class="badge">G0126</span>
+        <h1>Lost Explorer</h1>
+      </div>
+      <div class="hud-stats">
+        <div class="stat">
+          <span class="stat-label">Artifacts</span>
+          <span id="artifact-count" class="stat-value">0 / 3</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Clues</span>
+          <span id="clue-count" class="stat-value">0 / 2</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Pointer</span>
+          <span id="pointer-coords" class="stat-value">--, --</span>
+        </div>
+        <button id="retry-btn" class="btn-secondary" type="button" title="Restart run (R)">Retry</button>
+      </div>
+    </header>
+
+    <main class="canvas-stage">
+      <div class="canvas-wrap">
+        <canvas id="game-canvas" width="960" height="540"></canvas>
+
+        <div id="start-overlay" class="overlay">
+          <div class="overlay-card">
+            <p class="eyebrow">Step 02 · Canvas Layout</p>
+            <h2>Lost Explorer</h2>
+            <p class="subtitle">
+              Find a route through the ruins using carved clues and collected artifacts to unlock the sealed Temple Gate.
+            </p>
+            <button id="start-btn" class="btn-primary" type="button">Start Expedition</button>
+            <p class="controls-hint">Move: <strong>WASD</strong> / <strong>Arrow Keys</strong> · Click canvas to inspect · Retry: <strong>R</strong></p>
+          </div>
+        </div>
+
+        <div id="win-overlay" class="overlay hidden">
+          <div class="overlay-card">
+            <p class="eyebrow">Gate Unlocked</p>
+            <h2>You Escaped the Ruins!</h2>
+            <p id="win-summary" class="subtitle">All artifacts collected and clues deciphered.</p>
+            <button id="restart-btn" class="btn-primary" type="button">Play Again</button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <footer class="log-bar">
+      <div class="journal-row">
+        <span class="log-prefix">Journal:</span>
+        <span id="message-log">Press "Start Expedition" to enter the ruins.</span>
+      </div>
+      <div class="instructions-row">
+        <span><strong>Controls:</strong> WASD / Arrows to move</span>
+        <span>·</span>
+        <span><strong>Retry:</strong> R or Retry button</span>
+        <span>·</span>
+        <span><strong>Canvas:</strong> 960×540 logical</span>
+      </div>
+    </footer>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
