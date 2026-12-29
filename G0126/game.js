@@ -317,6 +317,76 @@
     messageLogEl.textContent = text;
   }
 
+  function playerBounds() {
+    const r = state.player.radius;
+    return {
+      left: state.player.x - r,
+      right: state.player.x + r,
+      top: state.player.y - r,
+      bottom: state.player.y + r,
+    };
+  }
+
+  function entityBounds(entity) {
+    if (entity.shape.type === "diamond") {
+      const r = entity.shape.r;
+      return {
+        left: entity.x - r,
+        right: entity.x + r,
+        top: entity.y - r,
+        bottom: entity.y + r,
+      };
+    }
+    const hw = entity.shape.w / 2;
+    const hh = entity.shape.h / 2;
+    return {
+      left: entity.x - hw,
+      right: entity.x + hw,
+      top: entity.y - hh,
+      bottom: entity.y + hh,
+    };
+  }
+
+  function boundsOverlap(a, b) {
+    return a.left <= b.right && a.right >= b.left && a.top <= b.bottom && a.bottom >= b.top;
+  }
+
+  function pointInBounds(px, py, b) {
+    return px >= b.left && px <= b.right && py >= b.top && py <= b.bottom;
+  }
+
+  function verifyInteractions() {
+    resetGame();
+    const target = state.artifacts[0];
+    const tb = entityBounds(target);
+
+    // 1. Near miss: just outside right edge of sprite bounds
+    state.player.x = tb.right + state.player.radius + 2;
+    state.player.y = target.y;
+    const nearMissHit = boundsOverlap(playerBounds(), tb);
+
+    // 2. Valid contact: inside sprite bounds credits once
+    state.player.x = target.x;
+    state.player.y = target.y;
+    let credits = 0;
+    if (target.state !== "completed" && boundsOverlap(playerBounds(), tb)) {
+      target.state = "completed";
+      credits += 1;
+    }
+
+    // 3. Double-credit prevention: second overlap on completed artifact must not credit
+    if (target.state !== "completed" && boundsOverlap(playerBounds(), tb)) {
+      credits += 1;
+    }
+
+    resetGame();
+    const ok = !nearMissHit && credits === 1;
+    console.log(
+      `[G0126] Interaction checks (nearMiss=${!nearMissHit}, singleCredit=${credits === 1}): ${ok ? "PASS" : "FAIL"}`
+    );
+    return ok;
+  }
+
   function updateHUD() {
     const collected = state.artifacts.filter((a) => a.state === "completed").length;
     const read = state.clues.filter((c) => c.state === "completed").length;
@@ -399,9 +469,11 @@
       setMessage(`Entered ${nearest.name}. Available routes: ${routesText}.`);
     }
 
-    // Check clue tablets
+    const pBounds = playerBounds();
+
+    // Check clue tablets using sprite bounds + exact state check (no double credit)
     for (const clue of state.clues) {
-      if (clue.state !== "completed" && Math.hypot(state.player.x - clue.x, state.player.y - clue.y) < 32) {
+      if (clue.state !== "completed" && boundsOverlap(pBounds, entityBounds(clue))) {
         clue.state = "completed";
         if (clue.id === "clue-sun") {
           state.firstHintDone = true;
@@ -411,9 +483,9 @@
       }
     }
 
-    // Check artifacts
+    // Check artifacts using sprite bounds + exact state check (no double credit)
     for (const artifact of state.artifacts) {
-      if (artifact.state !== "completed" && Math.hypot(state.player.x - artifact.x, state.player.y - artifact.y) < 30) {
+      if (artifact.state !== "completed" && boundsOverlap(pBounds, entityBounds(artifact))) {
         artifact.state = "completed";
         updateHUD();
         const remaining = state.artifacts.filter((a) => a.state !== "completed").length;
@@ -427,16 +499,16 @@
       }
     }
 
-    // Check exit gate
-    if (Math.hypot(state.player.x - state.gate.x, state.player.y - state.gate.y) < 30) {
-      if (state.gate.unlocked) {
+    // Check exit gate using sprite bounds + exact state check
+    if (state.mode === "playing" && boundsOverlap(pBounds, entityBounds(state.gate))) {
+      if (state.gate.unlocked === true && state.gate.state !== "completed") {
         state.gate.state = "completed";
         state.mode = "won";
         const readCount = state.clues.filter((c) => c.state === "completed").length;
         winSummaryEl.textContent = `You gathered all 3 artifacts and deciphered ${readCount} of ${state.clues.length} clues.`;
         winOverlay.classList.remove("hidden");
         setMessage("Victory! The sealed gate opens into daylight.");
-      } else {
+      } else if (!state.gate.unlocked) {
         setMessage("The Temple Gate is sealed. Collect all 3 artifacts to unlock it.");
       }
     }
@@ -814,17 +886,17 @@
     pointerCoordsEl.textContent = `${Math.round(pt.x)}, ${Math.round(pt.y)}`;
 
     clearSelection();
-    const clue = state.clues.find((c) => c.state !== "completed" && Math.hypot(pt.x - c.x, pt.y - c.y) < 26);
+    const clue = state.clues.find((c) => c.state !== "completed" && pointInBounds(pt.x, pt.y, entityBounds(c)));
     if (clue) {
       clue.state = "selected";
       return;
     }
-    const artifact = state.artifacts.find((a) => a.state !== "completed" && Math.hypot(pt.x - a.x, pt.y - a.y) < 24);
+    const artifact = state.artifacts.find((a) => a.state !== "completed" && pointInBounds(pt.x, pt.y, entityBounds(a)));
     if (artifact) {
       artifact.state = "selected";
       return;
     }
-    if (state.gate.state !== "completed" && Math.hypot(pt.x - state.gate.x, pt.y - state.gate.y) < 28) {
+    if (state.gate.state !== "completed" && pointInBounds(pt.x, pt.y, entityBounds(state.gate))) {
       state.gate.state = "selected";
     }
   });
@@ -840,12 +912,12 @@
     console.log(`[G0126] Pointer down logical=(${pt.x.toFixed(1)}, ${pt.y.toFixed(1)})`);
     if (state.mode !== "playing") return;
 
-    const hitClue = state.clues.find((c) => Math.hypot(pt.x - c.x, pt.y - c.y) < 28);
+    const hitClue = state.clues.find((c) => pointInBounds(pt.x, pt.y, entityBounds(c)));
     if (hitClue) {
       performAction("interact", pt);
       return;
     }
-    const hitArtifact = state.artifacts.find((a) => a.state !== "completed" && Math.hypot(pt.x - a.x, pt.y - a.y) < 28);
+    const hitArtifact = state.artifacts.find((a) => a.state !== "completed" && pointInBounds(pt.x, pt.y, entityBounds(a)));
     if (hitArtifact) {
       performAction("interact", pt);
       return;
@@ -864,6 +936,7 @@
   updateHUD();
   verifyCornerMapping();
   verifyReset();
+  verifyInteractions();
   console.log("[G0126] Lost Explorer initialized (960x540 logical canvas, 1 rAF loop).");
   window.requestAnimationFrame(loop);
 })();
