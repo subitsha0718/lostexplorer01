@@ -944,6 +944,25 @@
   function drawBlockers() {
     for (const blk of state.blockers) {
       const { w, h } = blk.shape;
+
+      // Mark the blocker's patrol lane before/while it moves
+      ctx.save();
+      ctx.strokeStyle = "rgba(242, 160, 140, 0.32)";
+      ctx.lineWidth = 4;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.moveTo(blk.minX, blk.y);
+      ctx.lineTo(blk.maxX, blk.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Lane endcap markers
+      ctx.fillStyle = "rgba(242, 160, 140, 0.45)";
+      ctx.fillRect(blk.minX - 3, blk.y - 10, 6, 20);
+      ctx.fillRect(blk.maxX - 3, blk.y - 10, 6, 20);
+      ctx.restore();
+
+      // Moving stone blocker body
       ctx.save();
       ctx.translate(blk.x, blk.y);
       ctx.fillStyle = "#8a3d30";
